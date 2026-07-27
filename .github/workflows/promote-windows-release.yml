@@ -30,7 +30,13 @@ jobs:
           $notesPath = Join-Path $payload 'release-notes.md'
           $executablePath = Join-Path $payload 'NeteaseMusic.exe'
           $signaturePath = Join-Path $payload 'NeteaseMusic.exe.sig'
-          foreach ($requiredPath in @($versionPath, $notesPath, $executablePath, $signaturePath)) {
+          $checksumPath = Join-Path $payload 'NeteaseMusic.exe.sha256'
+          foreach ($requiredPath in @(
+              $versionPath,
+              $notesPath,
+              $executablePath,
+              $signaturePath,
+              $checksumPath)) {
             if (-not (Test-Path -LiteralPath $requiredPath -PathType Leaf)) {
               throw "Missing staged file: $requiredPath"
             }
@@ -50,6 +56,14 @@ jobs:
           if ((Get-Item -LiteralPath $signaturePath).Length -ne 384) {
             throw 'RSA-3072 signature size is invalid.'
           }
+          $expectedChecksum = [IO.File]::ReadAllText($checksumPath).Trim()
+          if ($expectedChecksum -notmatch '^(?<hash>[0-9a-fA-F]{64})  NeteaseMusic\.exe$') {
+            throw 'SHA-256 checksum file format is invalid.'
+          }
+          $actualChecksum = (Get-FileHash -LiteralPath $executablePath -Algorithm SHA256).Hash
+          if ($actualChecksum -ne $Matches.hash) {
+            throw 'SHA-256 checksum does not match the staged executable.'
+          }
 
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
@@ -68,6 +82,7 @@ jobs:
           gh release create $tag `
             'payload/NeteaseMusic.exe' `
             'payload/NeteaseMusic.exe.sig' `
+            'payload/NeteaseMusic.exe.sha256' `
             --title "Windows $env:VERSION" `
             --notes-file 'payload/release-notes.md' `
             --draft
@@ -78,7 +93,10 @@ jobs:
             throw 'Published release is not stable.'
           }
           $assetNames = @($release.assets | ForEach-Object { $_.name })
-          foreach ($required in @('NeteaseMusic.exe', 'NeteaseMusic.exe.sig')) {
+          foreach ($required in @(
+              'NeteaseMusic.exe',
+              'NeteaseMusic.exe.sig',
+              'NeteaseMusic.exe.sha256')) {
             if ($required -notin $assetNames) {
               throw "Published release is missing $required."
             }
